@@ -657,5 +657,56 @@ onAuthStateChanged(auth,user=>{
  main.hidden=false;$('cloud-status').textContent=ready?'共有接続済み':'オフライン';render();
  },err=>{ready=false;$('cloud-status').textContent='接続エラー';alert('共有データに接続できません: '+err.message);});
 });
+let inboxStop;
+const inboxBusy = new Set();
+
+onAuthStateChanged(auth, async user => {
+  inboxStop?.();
+  if (!user) return;
+
+  const { collection } = await import(
+    'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js'
+  );
+
+  if (auth.currentUser?.uid !== user.uid) return;
+
+  inboxStop = onSnapshot(
+    collection(db, 'attendanceInbox'),
+    snapshot => {
+      if (snapshot.metadata.fromCache) return;
+      for (const item of snapshot.docs) {
+        if (inboxBusy.has(item.id)) continue;
+        inboxBusy.add(item.id);
+
+        runTransaction(db, async tx => {
+          const incoming = await tx.get(item.ref);
+          if (!incoming.exists()) return;
+
+          const record = incoming.data();
+          const phone = phoneKey(String(record.phone ?? ''));
+          const time = Number(record.time);
+
+          if (!validPhone(phone) || !Number.isSafeInteger(time) || time < 946684800000 || time > Date.now() + 300000) return;
+
+          const current = await tx.get(shared);
+          const data = current.exists() ? current.data() : emptyState();
+          const id = 'inbox-' + item.id;
+
+          if (!data.calls.some(call => call.id === id)) {
+            data.calls.push({ id, phone, time });
+            tx.set(shared, data);
+          }
+
+          tx.delete(item.ref);
+        }).catch(err => {
+          console.error('着信同期エラー', err.code);
+        }).finally(() => {
+          inboxBusy.delete(item.id);
+        });
+      }
+    },
+    err => console.error('着信接続エラー', err.code)
+  );
+});
 })();
 </script></html>
