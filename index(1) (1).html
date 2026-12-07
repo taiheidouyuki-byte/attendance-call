@@ -1,0 +1,743 @@
+<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>出勤コール管理</title><meta name="description" content="着信と勤務予定を照合する出勤確認ダッシュボード"><style>
+*{box-sizing:border-box}body{margin:0;background:#f2f5f8;color:#182736;font:16px/1.55 system-ui,sans-serif}header{background:#102c3a;color:white;padding:16px max(20px,calc((100vw - 1040px)/2));display:flex;justify-content:space-between;align-items:center;gap:12px}.brand{display:flex;gap:10px;align-items:center;font-weight:750}.mark{background:#9de2c9;color:#102c3a;border-radius:9px;padding:2px 9px}.mode{color:#d0ede4;border:1px solid #63857f;border-radius:24px;padding:2px 10px;font-size:.85rem}main{max-width:1080px;margin:auto;padding:22px 20px}nav{display:flex;gap:6px;border-bottom:1px solid #d3dce3;margin-bottom:26px;overflow:auto}button,input,select{font:inherit;color:inherit}button{cursor:pointer;border:1px solid #c8d4dc;background:white;border-radius:8px;padding:9px 13px}nav button{border:0;background:transparent;white-space:nowrap;font-weight:650;border-radius:7px 7px 0 0}nav [aria-current]{background:#d8eee7;color:#135542;padding-bottom:11px}.heading,.panelhead,.item{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}h1{font-size:clamp(1.55rem,4vw,2.15rem);margin:0}h2{font-size:1.1rem;margin:0}p{margin:4px 0 12px;color:#506474}label{display:grid;gap:4px;font-weight:600;font-size:.9rem}input,select{min-height:42px;border:1px solid #b9c8d2;border-radius:8px;background:white;padding:6px 10px;max-width:100%}select{appearance:none;padding-right:32px;background:white linear-gradient(45deg,transparent 50%,#486071 50%) right 16px center/6px 6px no-repeat}#stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:20px 0}.stat,.panel{background:white;border:1px solid #d6e0e6;border-radius:12px;padding:15px}.stat strong{font-size:1.8rem;display:block}.panel{margin-top:14px}.panelhead{margin-bottom:8px}.item{border-top:1px solid #e3eaee;padding:12px 0}.item small{display:block;color:#506474}.pill{border-radius:24px;padding:3px 10px;font-size:.9rem;font-weight:700;white-space:nowrap}.ok{background:#d8f3e8;color:#10563e}.wait{background:#fff2c5;color:#664600}.late{background:#ffe2e1;color:#982b2d}.primary{background:#146550;border-color:#146550;color:white;font-weight:700}form{display:flex;flex-wrap:wrap;align-items:end;gap:12px}form label{flex:1;min-width:170px}footer,#message{font-size:.9rem;color:#506474;margin-top:14px}#message:empty{display:none}[hidden]{display:none!important}@media(max-width:520px){main{padding:16px 12px}#stats{grid-template-columns:repeat(2,1fr)}nav button{padding-inline:10px;font-size:.9rem}form .primary{width:100%}}
+.matrix{overflow:auto;max-height:65vh;margin-top:10px}.matrix table{border-collapse:separate;border-spacing:0;width:max-content}.matrix td,.matrix th{border-bottom:1px solid #e3eaee;border-right:1px solid #e3eaee;text-align:center;padding:4px}.matrix thead th,.matrix .person{background:#edf3f6;position:sticky}.matrix thead th{top:0;z-index:2}.matrix .person{left:0;text-align:left;padding:6px 10px;min-width:130px;max-width:200px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.matrix thead .person{z-index:3}.matrix td button{min-width:65px;padding:5px 7px;border-color:transparent}.matrix td .scheduled{background:#d8eee7;color:#135542;font-weight:700}.matrix td .open{color:#506474}.matrix small{display:block;color:#506474;font-weight:400}dialog{max-width:min(95vw,480px);border:1px solid #c8d4dc;border-radius:14px;padding:18px}dialog::backdrop{background:#12283980}dialog form{display:grid}.dialog-actions{display:flex;flex-wrap:wrap;gap:8px}summary{cursor:pointer;font-weight:650}details form{margin:12px 0}#import-status{margin-top:8px}
+
+
+.site-group { margin-top: 16px; border: 1px solid #d6e0e6; border-radius: 10px; overflow: hidden; }
+.site-group h3 { margin: 0; padding: 8px 12px; font-size: 1rem; background: #edf3f6; }
+.site-group > p { margin: 0; padding: 10px 12px; }
+.attendee { padding: 10px 12px; display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.attendee + .attendee { border-top: 1px solid #e3eaee; }
+.attendee-main { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; }
+.attendee-name { font-size: 1.1rem; font-weight: 750; overflow-wrap: anywhere; }
+.attendee-time { font-size: 1.15rem; font-weight: 750; white-space: nowrap; }
+.attendee-time small { color: #506474; font-size: .85rem; font-weight: 500; }
+.attendee-actions { display: flex; align-items: center; gap: 8px; }
+.dial { display: inline-flex; min-height: 44px; align-items: center; padding: 6px 11px; border: 1px solid #146550; border-radius: 8px; color: #146550; font-weight: 700; text-decoration: none; }
+.dial[aria-disabled="true"] { color: #506474; border-color: #d6e0e6; font-weight: 500; }
+
+.shift-site { margin-top: 14px; border: 1px solid #d6e0e6; border-radius: 10px; overflow: hidden; }
+.shift-site h3 { margin: 0; padding: 8px 12px; font-size: 1rem; background: #edf3f6; }
+.shift-site .matrix { margin-top: 0; }
+.matrix small.late-count { color: #982b2d; font-weight: 650; white-space: normal; }
+.matrix td button { min-height: 44px; }
+.matrix td button .call-time { display: block; font-size: .83rem; white-space: nowrap; }
+.matrix td button .call-ok { color: #111827; }
+.matrix td button .call-late { color: #dc2626; }
+#day-calls { padding-inline-start: 22px; margin: 0; }
+
+.overdue-alert { margin: 14px 0; padding: 11px 14px; background: #a1192c; color: #fff; border-radius: 9px; font-weight: 750; }
+.stat.overdue-stat { background: #ffe2e1; color: #982b2d; border-color: #e39096; }
+.site-group.overdue-group { border-color: #e39096; }
+.site-group.overdue-group h3 { background: #ffe2e1; color: #982b2d; }
+.attendee.overdue-row { background: #fff6f6; }
+.manager-confirm { min-height: 44px; color: #fff; background: #a1192c; border-color: #a1192c; font-weight: 700; }
+.manager-time { color: #165a47; font-weight: 650; font-size: .9rem; }
+.attendee-context { color: #506474; font-size: .9rem; }
+.attendee-actions { flex-wrap: wrap; }
+
+.matrix td button .shift-manager-time { display: block; color: #dc2626; font-size: .83rem; white-space: nowrap; }
+.matrix thead th.today-column{background:#dbeafe;color:#174ea6;font-weight:800}.matrix td.today-column{background:#eff6ff}
+.matrix td button.urgent-shift{background:#fee2e2;color:#333}.matrix td button .urgent-label{color:#dc2626;font-weight:800;white-space:nowrap;font-size:.83rem}
+#call-list .unregistered-call{background:#fef2f2;border-radius:8px}#call-list .unregistered-call b,#call-list .unregistered-call small{color:#b91c1c;font-weight:700}
+</style>
+<header><div class="brand"><span class="mark" aria-hidden="true">✓</span><span>出勤コール管理</span></div><span class="mode" id="cloud-status">未接続</span><button id="logout" hidden>ログアウト</button></header>
+<main hidden>
+<nav aria-label="管理メニュー"><button data-tab="dashboard" aria-current="page">出勤状況</button><button data-tab="shifts">シフト表</button><button data-tab="staff">従業員</button><button data-tab="calls">着信履歴</button></nav>
+<section id="dashboard"><div class="heading"><div><h1>出勤状況</h1><p>受付時間は出勤予定の5時間前から勤務開始まで。コール期限は1時間前です。</p></div><div style="display:flex;align-items:end;gap:10px;flex-wrap:wrap"><label>対象日<input id="date" type="date"></label><button type="button" id="manual-refresh" class="primary" style="min-height:44px">↻ 手動更新</button></div></div><p id="refresh-status" role="status" aria-live="polite"></p><div id="overdue-alert" class="overdue-alert" role="status" hidden></div><div id="stats"></div><div class="panel"><div class="panelhead"><h2>出勤者一覧</h2><select id="filter" aria-label="出勤状況で絞り込む"><option value="">すべての状態</option><option>未確認</option><option>確認済み</option><option>期限超過</option></select></div><div id="rows"></div></div></section>
+<section id="shifts" hidden><h1>シフト表</h1>
+<div class="panel"><div class="panelhead"><h2>Excelから取り込む</h2></div>
+<form id="import-form"><label>シフト表（.xlsx）<input name="workbook" type="file" accept=".xlsx" required></label><button class="primary">読み込み開始</button></form>
+<p id="import-status" role="status">従業員名・電話番号・拠点名・開始時刻と、勤務欄に「1」がある日を取り込みます。</p>
+</div>
+<div class="panel"><div class="panelhead"><h2>月間シフト</h2><label>対象月<input id="month" type="month"></label></div>
+<p>日付のマスをタップすると、着信の詳細を確認し、開始時刻を編集できます。期限超過回数は今日から遡った3か月の集計です。</p><div style="display:flex;gap:8px;flex-wrap:wrap;margin:12px 0"><label>出力拠点<select id="export-site"><option value="all">全拠点</option></select></label><button type="button" class="primary" id="export-xlsx">Excelダウンロード</button></div><div id="month-grid"></div></div>
+<details class="panel"><summary>出勤予定を1件ずつ登録・削除</summary><form id="shift-form" class="panel"><label>従業員<select id="person" name="person" required></select></label><label>出勤日時 <small>日本時間</small><input name="start" type="datetime-local" required></label><button class="primary">予定を登録</button></form><div id="shift-list"></div></details></section>
+<section id="staff" hidden><h1>スタッフ名簿</h1><form id="staff-form" class="panel"><label>名前<input name="name" maxlength="60" required></label><label>電話番号<input name="phone" type="tel" placeholder="090-1234-5678"></label><label>拠点名<input name="site" maxlength="60"></label><button class="primary">従業員を登録</button><button type="button" id="cancel-staff" hidden>キャンセル</button></form><div class="panel" id="staff-list"></div></section>
+<section id="calls" hidden><h1>着信履歴</h1><p>Android連携前にテスト着信で判定を確認できます。</p><form id="call-form" class="panel"><label>発信元の電話番号<input name="phone" type="tel" required></label><label>着信日時 <small>日本時間</small><input name="time" type="datetime-local" required></label><button class="primary">テスト着信を記録</button></form><div class="panel" id="call-list"></div></section>
+<dialog id="shift-dialog"><form id="day-form"><h2 id="day-title"></h2><p id="day-existing"></p><ul id="day-calls" hidden></ul><div id="day-manager-actions" class="dialog-actions" hidden></div><label>開始時刻<input name="time" type="time" required></label><div class="dialog-actions"><button class="primary">保存</button><button type="button" id="clear-day">この日の勤務を削除</button><button type="button" id="close-day">閉じる</button></div></form></dialog>
+<div id="message" role="status"></div><footer>テストデータはこのブラウザーに保存されます。</footer>
+</main><section id="login-panel" style="max-width:420px;margin:24px auto;padding:20px"><h1>管理者ログイン</h1><form id="login-form" class="panel"><label>メールアドレス<input name="email" type="email" required autocomplete="username"></label><label>パスワード<input name="password" type="password" required autocomplete="current-password"></label><button class="primary">ログイン</button></form><p id="login-status" role="status">接続準備中…</p></section><script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script><script type="module">
+import {initializeApp} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
+import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,signOut} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
+import {getFirestore,doc,onSnapshot,runTransaction,getDocFromServer,collection} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
+const app=initializeApp({apiKey:'AIzaSyA1_DENFiDa6gYmAAb3lAHxu4ma-4bALQ8',authDomain:'skstandup-2cae5.firebaseapp.com',projectId:'skstandup-2cae5',appId:'1:296148477142:web:e8f348c77f865eb957d577'});
+const auth=getAuth(app), db=getFirestore(app), shared=doc(db,'attendanceV2','shared');
+
+(() => {
+'use strict';
+const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
+const decoder = new TextDecoder();
+const child = (node, name) => [...node.children].find(item => item.localName === name);
+const all = (node, name) => [...node.getElementsByTagNameNS('*', name)];
+const dateFromSerial = number => new Date(Date.UTC(1899, 11, 30) + number * 86400000);
+const pad = number => String(number).padStart(2, '0');
+
+async function readZip(file) {
+  if (file.size > 12 * 1024 * 1024) throw Error('12MB以下のExcelを選んでください。');
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const view = new DataView(bytes.buffer);
+  let end = bytes.length - 22;
+  while (end >= Math.max(0, bytes.length - 65557) && view.getUint32(end, true) !== 0x06054b50) end--;
+  if (end < Math.max(0, bytes.length - 65557)) throw Error('有効な.xlsxファイルを選んでください。');
+  let offset = view.getUint32(end + 16, true);
+  const entries = new Map();
+  for (let index = 0; index < view.getUint16(end + 10, true); index++) {
+    if (view.getUint32(offset, true) !== 0x02014b50) throw Error('Excelファイルが破損しています。');
+    const length = view.getUint16(offset + 28, true);
+    const name = decoder.decode(bytes.subarray(offset + 46, offset + 46 + length));
+    entries.set(name, { method: view.getUint16(offset + 10, true), size: view.getUint32(offset + 20, true),
+      expanded: view.getUint32(offset + 24, true), local: view.getUint32(offset + 42, true) });
+    offset += 46 + length + view.getUint16(offset + 30, true) + view.getUint16(offset + 32, true);
+  }
+  return async name => {
+    const entry = entries.get(name);
+    if (!entry) return null;
+    const { local, size, expanded, method } = entry;
+    if (expanded > 16 * 1024 * 1024 || view.getUint32(local, true) !== 0x04034b50) throw Error('Excelの展開に失敗しました。');
+    const start = local + 30 + view.getUint16(local + 26, true) + view.getUint16(local + 28, true);
+    const input = bytes.subarray(start, start + size);
+    let data = input;
+    if (method === 8) {
+      const stream = new Blob([input]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+      const reader = stream.getReader();
+      const chunks = [];
+      let length = 0;
+      for (;;) {
+        const {done,value} = await reader.read();
+        if (done) break;
+        length += value.byteLength;
+        if (length > expanded) { await reader.cancel(); throw Error('Excelの展開サイズが正しくありません。'); }
+        chunks.push(value);
+      }
+      data = new Uint8Array(await new Blob(chunks).arrayBuffer());
+    } else if (method !== 0) throw Error('このExcelの圧縮形式には対応していません。');
+    const xml = new DOMParser().parseFromString(decoder.decode(data), 'application/xml');
+    if (all(xml,'parsererror').length) throw Error('Excelのデータを読み取れませんでした。');
+    return xml;
+  };
+}
+
+function spreadsheetText(node) {
+  return [...node.children].filter(item=>item.localName === "t" || item.localName === "r")
+    .map(item=>item.localName === "t" ? item.textContent : child(item,"t")?.textContent ?? "").join("");
+}
+
+function cellValue(cell, strings) {
+  const raw = child(cell,'v')?.textContent ?? '';
+  switch (cell.getAttribute('t')) {
+    case 's': return strings[Number(raw)] ?? '';
+    case 'inlineStr': return spreadsheetText(child(cell,'is') ?? cell);
+    case 'str': case 'd': return raw;
+    default: return raw === '' ? '' : Number(raw);
+  }
+}
+function shiftTime(value) {
+  if (typeof value === 'number' && value >= 0 && value < 1) {
+    const minutes = Math.round(value * 1440);
+    if (minutes < 1440) return pad(Math.floor(minutes / 60)) + ':' + pad(minutes % 60);
+  }
+  const match = /^(\d{1,2}):([0-5]\d)(?::[0-5]\d)?$/.exec(String(value).trim());
+  return match && Number(match[1]) < 24 ? pad(match[1]) + ':' + match[2] : '';
+}
+
+async function readSchedule(file) {
+  const xml = await readZip(file);
+  const [book, rels, shared] = await Promise.all([xml('xl/workbook.xml'),xml('xl/_rels/workbook.xml.rels'),xml('xl/sharedStrings.xml')]);
+  if (!book || !rels) throw Error('Excelのシート情報が見つかりません。');
+  const strings = shared ? all(shared,'si').map(spreadsheetText) : [];
+  const targets = new Map(all(rels,'Relationship').map(node=>[node.getAttribute('Id'),node.getAttribute('Target')]));
+  for (const sheet of all(book,'sheet')) {
+    const id = [...sheet.attributes].find(attr=>attr.localName === 'id')?.value;
+    const target = targets.get(id);
+    if (!target) continue;
+    const data = await xml(target.startsWith('/') ? target.slice(1) : 'xl/' + target);
+    if (!data) continue;
+    const cells = new Map(all(data,'c').map(cell=>[cell.getAttribute('r'),cellValue(cell,strings)]));
+    if (!['従業員名','電話番号','拠点名','開始時刻'].every((label,index)=>String(cells.get('ABCD'[index]+'2')).trim()===label)) continue;
+    const rawMonth = cells.get('A1');
+    const month = typeof rawMonth === 'number' ? dateFromSerial(rawMonth).toISOString().slice(0,7) : String(rawMonth ?? '').trim().slice(0,7);
+    if (!/^20\d{2}-(0[1-9]|1[0-2])$/.test(month)) throw Error('A1に対象月の日付を入れてください。');
+    const [year, monthNumber] = month.split('-').map(Number);
+    const days = new Date(Date.UTC(year,monthNumber,0)).getUTCDate();
+    const dayCols = new Map([...cells].filter(([ref,value])=>/^[A-Z]+2$/.test(ref)&&Number(value)>=1&&Number(value)<=days)
+      .map(([ref,value])=>[Number(value),ref.slice(0,-1)]));
+    if (!dayCols.size) throw Error('2行目の日付欄を確認してください。');
+    const rows = [];
+    for (const [ref,value] of cells) {
+      if (!/^A\d+$/.test(ref) || Number(ref.slice(1)) < 3 || !String(value).trim()) continue;
+      const row = Number(ref.slice(1));
+      const site = String(cells.get('C'+row) ?? '').trim();
+      const phone = String(cells.get('B'+row) ?? '').trim();
+      const dates = [...dayCols].filter(([,col])=>String(cells.get(col+row)).trim()==='1').map(([day])=>month+'-'+pad(day));
+      const time = shiftTime(cells.get('D'+row));
+      if (dates.length && !time) throw Error(row+'行目の開始時刻を確認してください。');
+      rows.push({name:String(value).trim(),site,phone,time,dates});
+    }
+    if (!rows.length) throw Error('従業員の行が見つかりません。');
+    return { month, rows };
+  }
+  throw Error('添付のシフト表と同じ列構成の.xlsxを選んでください。');
+}
+
+const HOUR = 3600000;
+const STORE = 'attendance-desk-v1';
+const $ = id => document.getElementById(id);
+const jst = ms => new Date(ms + 9 * HOUR).toISOString().slice(0, 16);
+const epoch = value => Date.parse(value + ':00+09:00');
+const phoneKey = value => value.normalize('NFKC').replace(/[\s()‐‑–—ー-]/g, '').replace(/^\+81/, '0');
+const validPhone = value => /^0\d{9,10}$/.test(value);
+const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({
+  '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'
+})[char]);
+const emptyState=()=>({staff:[],shifts:[],calls:[]});
+let state=emptyState(), ready=false, busy=false;
+async function save(update) {
+  if(!ready || !auth.currentUser || busy){alert('接続または保存完了を待ってください。');return false;}
+  busy=true;
+  try {
+    const next=await runTransaction(db,async tx=>{
+      const snap=await tx.get(shared);
+      const data=snap.exists()?snap.data():emptyState();
+      const error=update(data); if(error) throw Error(error);
+      tx.set(shared,data); return data;
+    });
+    if(auth.currentUser && ready){state=next;render();}
+    return true;
+  } catch(e){alert('保存できませんでした: '+e.message);return false;}
+  finally{busy=false;}
+}
+function inWindow(start, time) {
+  return start - 5 * HOUR <= time && time <= start;
+}
+function attendanceRecords(data = state) {
+  const shiftsByPhone = new Map();
+  const people = new Map(data.staff.map(person => [person.id, person]));
+  for (const shift of data.shifts) {
+    const phone = people.get(shift.person)?.phone;
+    if (!phone || !validPhone(phone)) continue;
+    if (!shiftsByPhone.has(phone)) shiftsByPhone.set(phone, []);
+    shiftsByPhone.get(phone).push(shift);
+  }
+  const confirmed = new Map();
+  const byShift = new Map();
+  const callRows = [...data.calls].sort((a,b) => b.time-a.time).map(call => {
+    const candidates = shiftsByPhone.get(call.phone) ?? [];
+    const eligible = candidates.filter(shift => inWindow(shift.start, call.time));
+    const shifts = eligible;
+    const onTime = shifts.length === 1 && call.time <= shifts[0].start - HOUR;
+    if (shifts.length === 1) {
+      const id = shifts[0].id;
+      if (!byShift.has(id)) byShift.set(id, []);
+      byShift.get(id).unshift({ time:call.time, onTime });
+      confirmed.set(id, call.time);
+    }
+    return { call, shifts, onTime };
+  });
+  return { confirmed, byShift, callRows };
+}
+function threeMonthsAgo(now) {
+  const local = new Date(now + 9 * HOUR);
+  const first = new Date(Date.UTC(local.getUTCFullYear(), local.getUTCMonth()-3, 1));
+  const lastDay = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth()+1, 0)).getUTCDate();
+  first.setUTCDate(Math.min(local.getUTCDate(), lastDay));
+  first.setUTCHours(local.getUTCHours(),local.getUTCMinutes(),local.getUTCSeconds(),local.getUTCMilliseconds());
+  return first.getTime() - 9 * HOUR;
+}
+function lateCount(confirmed, now) {
+  const cutoff = threeMonthsAgo(now);
+  const counts = new Map();
+  for (const shift of state.shifts) {
+    const deadline = shift.start - HOUR;
+    if (deadline >= cutoff && now > deadline && (!confirmed.has(shift.id) || confirmed.get(shift.id) > deadline)) {
+      counts.set(shift.person, (counts.get(shift.person) ?? 0) + 1);
+    }
+  }
+  return counts;
+}
+function status(shift, confirmed, now) {
+  if (confirmed.has(shift.id)) return '確認済み';
+  return now > shift.start - HOUR ? '期限超過' : '未確認';
+}
+function dashboardStatus(shift, confirmed, now) {
+  return Number.isFinite(shift.managerConfirmedAt) ? '確認済み' : status(shift, confirmed, now);
+}
+const badge = label => '<span class="pill ' + ({確認済み:'ok', 未確認:'wait', 期限超過:'late'}[label] || 'wait') + '">' + esc(label) + '</span>';
+const display = ms => jst(ms).replace('T', ' ');
+const personName = id => state.staff.find(person => person.id === id)?.name ?? '従業員';
+const remove = (kind, id) => '<button data-remove="' + kind + '" data-id="' + esc(id) + '">削除</button>';
+function attendeeRow({shift, label, person}, showSite = false) {
+  const name = person?.name ?? '従業員';
+  const phone = phoneKey(person?.phone ?? '');
+  const dial = validPhone(phone)
+    ? '<a class="dial" href="tel:' + phone + '" aria-label="' + esc(name + 'の発信画面を開く') + '">発信</a>'
+    : '<span class="dial" aria-disabled="true">番号未登録</span>';
+  const recorded = Number.isFinite(shift.managerConfirmedAt);
+  const confirmation = recorded
+    ? `<span class="manager-time">管理者確認 ${display(shift.managerConfirmedAt)}</span>`
+    : label === '期限超過'
+      ? `<button class="manager-confirm" data-manager-confirm="${esc(shift.id)}" aria-label="${esc(name+'の確認時刻を記録')}">確認時刻を記録</button>`
+      : '';
+  return `<div class="attendee ${label === '期限超過' ? 'overdue-row' : ''}"><div class="attendee-main">
+    <span class="attendee-name">${esc(name)}</span>
+    <span class="attendee-time"><small>開始</small> ${jst(shift.start).slice(11)}</span>
+    ${showSite ? '<span class="attendee-context">'+esc(person?.site?.trim() || '拠点未設定')+'</span>' : ''}
+  </div><div class="attendee-actions">${badge(label)}${dial}${confirmation}</div></div>`;
+}
+function renderAttendees(list, filter) {
+  const groups = new Map();
+  const people = new Map(state.staff.map(person => [person.id, person]));
+  const siteKey = person => (person?.site ?? '').trim();
+  const addSite = site => {
+    if (!groups.has(site)) groups.set(site, []);
+    return groups.get(site);
+  };
+  for (const person of state.staff) addSite(siteKey(person));
+  const overdue = [];
+  for (const row of list) {
+    const person = people.get(row.shift.person);
+    const item = { ...row, person };
+    addSite(siteKey(person)).push(item);
+    if (row.label === '期限超過') overdue.push(item);
+  }
+  if (!groups.size) return '<p>スタッフ名簿に従業員を登録すると、拠点ごとに表示されます。</p><button data-tab="staff">スタッフ名簿を開く</button>';
+  const showOverdue = !filter || filter === '期限超過';
+  const priority = showOverdue && overdue.length
+    ? '<section class="site-group overdue-group"><h3>期限超過者</h3>'+overdue
+      .sort((a,b)=>Number(Number.isFinite(a.shift.managerConfirmedAt))-Number(Number.isFinite(b.shift.managerConfirmedAt)))
+      .map(row=>attendeeRow(row,true)).join('')+'</section>'
+    : '';
+  if (filter === '期限超過') return priority || '<p>期限超過者はいません。</p>';
+  return priority + [...groups].sort(([a], [b]) => a ? (b ? a.localeCompare(b, 'ja') : -1) : 1).map(([site, rows]) => {
+    const visible = rows.filter(row=>row.label !== '期限超過' && (!filter || row.label === filter));
+    const contents = visible.map(row=>attendeeRow(row)).join('');
+    const empty = !rows.length ? '出勤者なし' : filter ? '該当するステータスの出勤者なし' : '出勤者は上の期限超過者欄に表示中';
+    return `<section class="site-group"><h3>${esc(site || '拠点未設定')}</h3>${contents || '<p>' + empty + '</p>'}</section>`;
+  }).join('');
+}
+function recordManagerConfirmation(id, now = Date.now()) {
+  return save(next => {
+    const shift = next.shifts.find(item => item.id === id);
+    if (!shift) return 'この出勤予定は削除されています。';
+    if (Number.isFinite(shift.managerConfirmedAt)) return '確認時刻はすでに記録されています。';
+    if (status(shift, attendanceRecords(next).confirmed, now) !== '期限超過') return 'この勤務は現在、期限超過ではありません。';
+    shift.managerConfirmedAt = now;
+  });
+}
+function render() {
+  if ($('export-site')) exportSites();
+  const now = Date.now();
+  const records = attendanceRecords();
+  const {callRows, confirmed} = records;
+  const list = state.shifts.filter(shift => jst(shift.start).slice(0,10) === $('date').value)
+    .sort((a,b) => a.start-b.start).map(shift => ({shift, label: dashboardStatus(shift, confirmed, now)}));
+  const filter = $('filter').value;
+  const overdue = list.filter(row => row.label === '期限超過');
+  const totalPeople = new Set(overdue.map(row=>row.shift.person)).size;
+  const pendingPeople = new Set(overdue.filter(row=>!Number.isFinite(row.shift.managerConfirmedAt)).map(row=>row.shift.person)).size;
+  const alertText = totalPeople ? `期限超過 ${totalPeople}名 · 管理者の確認待ち ${pendingPeople}名` : '';
+  const warning = $('overdue-alert');
+  warning.hidden = !totalPeople;
+  if (warning.textContent !== alertText) warning.textContent = alertText;
+  $('stats').innerHTML = ['出勤予定','確認済み','未確認','期限超過'].map(label =>
+     '<div class="stat'+(label === '期限超過' && totalPeople ? ' overdue-stat' : '')+'">'+label+'<strong>'+(label === '出勤予定' ? list.length : list.filter(row=>row.label===label).length)+'</strong></div>').join('');
+  $('rows').innerHTML = renderAttendees(list, filter);
+  const selected = $('person').value;
+  $('person').innerHTML = '<option value="">従業員を選択</option>' + state.staff.map(person=>'<option value="'+esc(person.id)+'">'+esc(person.name)+'</option>').join('');
+  if (state.staff.some(person=>person.id===selected)) $('person').value=selected;
+  $('staff-list').innerHTML = state.staff.map(person=>`<div class="item"><div><b>${esc(person.name)}</b><small>${esc(person.site || '拠点未設定')} · ${esc(person.phone || '電話番号未登録')}</small></div><div><button data-edit-person="${esc(person.id)}">編集</button> ${remove('staff',person.id)}</div></div>`).join('') || '登録された従業員はいません。';
+  $('shift-list').innerHTML = [...state.shifts].sort((a,b)=>b.start-a.start).map(shift=>`<div class="item"><div><b>${esc(personName(shift.person))}</b><small>${display(shift.start)}</small></div>${remove('shifts',shift.id)}</div>`).join('') || '登録された出勤予定はありません。';
+  renderMonth(records, now);
+  $('call-list').innerHTML = callRows.map(({call,shifts,onTime})=>{
+    const phone = phoneKey(String(call.phone ?? ''));
+    const people = validPhone(phone) ? state.staff.filter(person=>phoneKey(String(person.phone ?? '')) === phone) : [];
+    const names = [...new Set(people.map(person=>person.name))].join(' / ');
+    const unknown = !people.length;
+    const name = unknown ? '未登録' : shifts.length===1 ? personName(shifts[0].person) : names;
+    const label = unknown ? '未登録番号' : shifts.length===1 ? (onTime ? '確認済み' : '期限超過の着信') : shifts.length>1 ? '要確認 · 複数の勤務が該当' : '受付時間外';
+    return `<div class="item${unknown?' unregistered-call':''}"><div><b>${esc(name)}</b><small>${esc(call.phone)}</small><small>${display(call.time)} · ${esc(label)}</small></div>${remove('calls',call.id)}</div>`;
+  }).join('') || '着信履歴はありません。';
+}
+function switchTab(tab) {
+  for (const button of document.querySelectorAll('nav button')) {
+    $(button.dataset.tab).hidden = button.dataset.tab !== tab;
+    if (button.dataset.tab === tab) button.setAttribute('aria-current','page');
+    else button.removeAttribute('aria-current');
+  }
+  if (tab === 'shifts') {
+    $('month').value = jst(Date.now()).slice(0,7);
+    renderMonth();
+    scrollToToday();
+  }
+  $('message').textContent = tab === 'shifts' && !state.staff.length ? '出勤予定を登録するには、先に「従業員」で名前と電話番号を登録してください。' : '';
+}
+document.addEventListener('click', async event => {
+  const button = event.target.closest('button');
+  if (!button) return;
+  if (button.dataset.tab) switchTab(button.dataset.tab);
+  if (button.dataset.editPerson) editPerson(button.dataset.editPerson);
+  if (button.dataset.day) openDay(button.dataset.person, button.dataset.day);
+  if (button.dataset.managerConfirm) {
+    if (await recordManagerConfirmation(button.dataset.managerConfirm)) {
+      if ($('shift-dialog').open && editingDay) renderDayDetails(editingDay.person, editingDay.date);
+      $('message').textContent = '管理者の確認時刻を記録しました。';
+    }
+    return;
+  }
+  if (!button.dataset.remove) return;
+  const {remove:kind,id} = button.dataset;
+  if (!confirm('この登録を削除しますか？')) return;
+  await save(next => {
+    if (kind === 'staff' && next.shifts.some(shift=>shift.person===id)) return 'この従業員の出勤予定を先に削除してください。';
+    next[kind] = next[kind].filter(record=>record.id!==id);
+  });
+});
+function bind(formId, kind, build) {
+  $(formId).addEventListener('submit', async event => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const fields = new FormData(form);
+    if (await save(next=>{
+      const record = build(fields,next);
+      if (typeof record === 'string') return record;
+      next[kind].push({ id: newId(), ...record });
+    })) {
+      form.reset();
+      $('message').textContent = '登録しました。';
+    }
+  });
+}
+bind('shift-form','shifts',(fields,next)=>{
+  const person=fields.get('person'), start=epoch(fields.get('start'));
+  if (!next.staff.some(item=>item.id===person) || !Number.isFinite(start)) return '従業員と出勤日時を確認してください。';
+  if (next.shifts.some(shift=>shift.person===person && shift.start===start)) return 'この出勤予定は登録済みです。';
+  return {person,start};
+});
+bind('call-form','calls',fields=>{
+  const phone=phoneKey(fields.get('phone')), time=epoch(fields.get('time'));
+  if (!validPhone(phone) || !Number.isFinite(time)) return '電話番号と着信日時を確認してください。';
+  return {phone,time};
+});
+$('date').value=jst(Date.now()).slice(0,10);
+$('date').addEventListener('change',render);
+$('filter').addEventListener('change',render);
+
+setInterval(render,15000);
+render();
+
+let editingPerson;
+const rosterForm = $('staff-form');
+function editPerson(id) {
+  const person = state.staff.find(item=>item.id===id);
+  if (!person) return;
+  editingPerson=id;
+  for (const field of ['name','phone','site']) rosterForm.elements[field].value=person[field] ?? '';
+  rosterForm.querySelector('.primary').textContent='変更を保存';
+  $('cancel-staff').hidden=false;
+  rosterForm.elements.name.focus();
+}
+function resetPerson() {
+  editingPerson=undefined;
+  rosterForm.reset();
+  rosterForm.querySelector('.primary').textContent='従業員を登録';
+  $('cancel-staff').hidden=true;
+}
+$('cancel-staff').addEventListener('click',resetPerson);
+rosterForm.addEventListener('submit',async event=>{
+  event.preventDefault();
+  const fields=new FormData(rosterForm);
+  const name=fields.get('name').trim(), site=fields.get('site').trim(), phone=phoneKey(fields.get('phone'));
+  if (!name || (phone && !validPhone(phone))) return alert('名前と電話番号を確認してください。');
+  if (await save(next=>{
+    const existing=next.staff.find(person=>person.id===editingPerson);
+    if (editingPerson && !existing) return 'この従業員は削除されています。';
+    if (existing) Object.assign(existing,{name,site,phone});
+    else next.staff.push({id:newId(),name,site,phone});
+  })) resetPerson();
+});
+
+function scrollToToday() {
+  const today = jst(Date.now()).slice(0,10);
+  for (const matrix of $('month-grid').querySelectorAll('.matrix')) {
+    const target = matrix.querySelector('th[data-date="'+today+'"]');
+    const person = matrix.querySelector('thead .person');
+    if (target && person && matrix.clientWidth) {
+      matrix.scrollLeft += target.getBoundingClientRect().left - matrix.getBoundingClientRect().left - person.getBoundingClientRect().width;
+    }
+  }
+}
+function renderMonth(records = attendanceRecords(), now = Date.now()) {
+  const month = $('month').value;
+  const grid = $('month-grid');
+  if (!month || !state.staff.length) {
+    grid.textContent = '従業員を登録すると、月間シフトを作成できます。';
+    return;
+  }
+  const [year, number] = month.split('-').map(Number);
+  const days = Array.from({length:new Date(Date.UTC(year,number,0)).getUTCDate()},
+    (_,index)=>month+'-'+String(index+1).padStart(2,'0'));
+  const byPersonDay = new Map();
+  for (const shift of state.shifts) {
+    const date = jst(shift.start).slice(0,10);
+    if (!date.startsWith(month+'-')) continue;
+    const key = shift.person+'|'+date;
+    if (!byPersonDay.has(key)) byPersonDay.set(key,[]);
+    byPersonDay.get(key).push(shift);
+  }
+  const sites = new Map();
+  for (const person of state.staff) {
+    const site = (person.site ?? '').trim();
+    if (!sites.has(site)) sites.set(site, []);
+    sites.get(site).push(person);
+  }
+  const counts = lateCount(records.confirmed, now);
+  const weekday = '日月火水木金土';
+  const today = jst(now).slice(0,10);
+  const headings = days.map((date,index)=>'<th scope="col" data-date="'+date+'" class="'+(date===today?'today-column':'')+'">'+(index+1)+'<small>'+weekday[new Date(date+'T00:00:00Z').getUTCDay()]+'</small></th>').join('');
+  const oldScroll = [...grid.querySelectorAll('.matrix')].map(element=>[element.dataset.site,element.scrollLeft]);
+  const markup = [...sites].sort(([a],[b])=>a.localeCompare(b,'ja')).map(([site, people])=>{
+    const label = esc(site || '拠点未設定');
+    const rows = people.map(person=>{
+      const count = counts.get(person.id) ?? 0;
+      const cells = days.map(date=>{
+        const shifts = byPersonDay.get(person.id+'|'+date)?.sort((a,b)=>a.start-b.start) ?? [];
+        const urgent = shifts.some(shift=>dashboardStatus(shift,records.confirmed,now)==='期限超過');
+        const entries = shifts.map(shift=>{
+          const calls = records.byShift.get(shift.id) ?? [];
+          
+          const time = jst(shift.start).slice(11);
+          const forCell = ms => {
+            const stamp = jst(ms);
+            return stamp.slice(0,10) === date ? stamp.slice(11) : stamp.slice(5).replace('T',' ');
+          };
+          const incoming = calls.map(call => `<small class="call-time call-${call.onTime?'ok':'late'}">${call.onTime?'着信':'超過'} ${forCell(call.time)}</small>`).join('');
+          const manager = Number.isFinite(shift.managerConfirmedAt)
+            ? `<small class="shift-manager-time">管理確認 ${forCell(shift.managerConfirmedAt)}</small>` : '';
+          const warning = dashboardStatus(shift,records.confirmed,now)==='期限超過' ? '<small class="urgent-label">至急確認</small>' : '';
+          return `<span>${time}</span>${incoming}${manager}${warning}`;
+        });
+        return `<td class="${date===today?'today-column':''}"><button class="${entries.length?'scheduled':'open'}${urgent?' urgent-shift':''}" data-person="${esc(person.id)}" data-day="${date}" aria-label="${esc(person.name+' '+date+' シフト詳細')}">${entries.join('<br>') || '＋'}</button></td>`;
+      }).join('');
+      return `<tr><th class="person" scope="row">${esc(person.name)}<small class="${count?'late-count':''}">期限超過 ${count}回</small></th>${cells}</tr>`;
+    }).join('');
+    return `<section class="shift-site"><h3>${label}</h3><div class="matrix" data-site="${esc(site)}"><table aria-label="${label}の月間シフト"><thead><tr><th class="person" scope="col">スタッフ</th>${headings}</tr></thead><tbody>${rows}</tbody></table></div></section>`;
+  }).join('');
+  if (grid.innerHTML === markup) return;
+  grid.innerHTML = markup;
+  const positions = new Map(oldScroll);
+  for (const element of grid.querySelectorAll('.matrix')) element.scrollLeft = positions.get(element.dataset.site) ?? 0;
+  if (!oldScroll.length && !$('shifts').hidden) scrollToToday();
+}
+const dayForm=$('day-form');
+let editingDay;
+function renderDayDetails(person, date) {
+  const existing=state.shifts.filter(shift=>shift.person===person && jst(shift.start).startsWith(date+'T')).sort((a,b)=>a.start-b.start);
+  $('day-title').textContent=personName(person)+' · '+date;
+  $('day-existing').textContent=existing.length ? '登録済み '+existing.map(shift=>jst(shift.start).slice(11)
+    +(Number.isFinite(shift.managerConfirmedAt) ? '（管理者確認 '+display(shift.managerConfirmedAt)+'）' : '')).join('、') : '';
+  const {byShift, confirmed} = attendanceRecords();
+  const logs = existing.flatMap(shift=>(byShift.get(shift.id) ?? []).map(call=>({shift,call})));
+  $('day-calls').hidden = !logs.length;
+  $('day-calls').innerHTML = logs.map(({shift,call})=>
+    `<li>${jst(shift.start).slice(11)} 勤務 · ${call.onTime?'着信':'超過'} ${display(call.time)} · ${call.onTime?'期限内':'期限超過'}</li>`).join('');
+  const now = Date.now();
+  const actions = existing.filter(shift=>dashboardStatus(shift, confirmed, now)==='期限超過');
+  $('day-manager-actions').hidden = !actions.length;
+  $('day-manager-actions').innerHTML = actions.map(shift=>
+    `<button type="button" class="manager-confirm" data-manager-confirm="${esc(shift.id)}">${jst(shift.start).slice(11)}勤務の確認時刻を記録</button>`).join('');
+  $('clear-day').hidden=!existing.length;
+  return existing;
+}
+function openDay(person, date) {
+  editingDay={person,date};
+  const existing=renderDayDetails(person,date);
+  dayForm.elements.time.value=existing.length ? jst(existing[0].start).slice(11) : '';
+  $('shift-dialog').showModal();
+}
+async function saveDay(start) {
+  const {person,date}=editingDay;
+  if (await save(next=>{
+    if (!next.staff.some(item=>item.id===person)) return '従業員が削除されています。';
+    const current=next.shifts.filter(shift=>shift.person===person && jst(shift.start).startsWith(date+'T'));
+    if (current.length > 1 && start !== null) return 'この日に勤務が複数あります。1件ずつ登録・削除する欄で変更してください。';
+    next.shifts=next.shifts.filter(shift=>!current.includes(shift));
+    if (start !== null) next.shifts.push(current[0]?.start === start ? current[0] : {id:current[0]?.id ?? newId(),person,start});
+  })) $('shift-dialog').close();
+}
+dayForm.addEventListener('submit',async event=>{
+  event.preventDefault();
+  const start=epoch(editingDay.date+'T'+dayForm.elements.time.value);
+  if (Number.isFinite(start)) saveDay(start);
+});
+$('clear-day').addEventListener('click',()=>{if(confirm('この日の勤務を削除しますか？')) saveDay(null);});
+$('close-day').addEventListener('click',()=>$('shift-dialog').close());
+$('month').value=$('date').value.slice(0,7);
+$('month').addEventListener('change',()=>{renderMonth(); for(const matrix of $('month-grid').querySelectorAll('.matrix')) matrix.scrollLeft=0; if($('month').value===jst(Date.now()).slice(0,7)) scrollToToday();});
+renderMonth();
+
+function applyImport(next, rows) {
+  const count={staff:0,shifts:0,missing:0};
+  const shiftKeys=new Set(next.shifts.map(shift=>shift.person+'|'+shift.start));
+  for (const row of rows) {
+    const phone=phoneKey(row.phone);
+    const knownPhone=validPhone(phone) ? phone : '';
+    if (!knownPhone) count.missing++;
+    const exact=next.staff.find(item=>item.name===row.name && (item.site ?? '')===row.site);
+    const legacy=knownPhone && next.staff.find(item=>item.name===row.name && !item.site && item.phone===knownPhone);
+    let person=exact ?? legacy;
+    if (!person) {
+      person={id:newId(),name:row.name,site:row.site,phone:knownPhone};
+      next.staff.push(person);
+      count.staff++;
+    } else {
+      person.site ||= row.site;
+      person.phone ||= knownPhone;
+    }
+    for (const date of row.dates) {
+      const start=epoch(date+'T'+row.time);
+      const key=person.id+'|'+start;
+      if (shiftKeys.has(key)) continue;
+      next.shifts.push({id:newId(),person:person.id,start});
+      shiftKeys.add(key);
+      count.shifts++;
+    }
+  }
+  return count;
+}
+$('import-form').addEventListener('submit',async event=>{
+  event.preventDefault();
+  const form=event.currentTarget;
+  const statusLine=$('import-status');
+  const button=form.querySelector('button');
+  button.disabled=true;
+  statusLine.textContent='Excelを読み込んでいます…';
+  try {
+    const file=form.elements.workbook.files[0];
+    if (!file) throw Error('Excelファイルを選択してください。');
+    const {month,rows}=await readSchedule(file);
+    let count;
+    if (!await save(next=>{count=applyImport(next,rows);})) throw Error('取り込み内容を保存できませんでした。');
+    $('month').value=month;
+    $('date').value=state.shifts.map(shift=>jst(shift.start).slice(0,10))
+      .filter(date=>date.startsWith(month+'-')).sort()[0] ?? month+'-01';
+    render();
+    statusLine.textContent=month+' · 名簿に'+count.staff+'人、シフトに'+count.shifts+'件を追加しました。'
+      +(count.missing ? ' 取込元で電話番号の確認が必要な行 '+count.missing+'件。' : '');
+    form.reset();
+  } catch (error) {
+    statusLine.textContent=error instanceof RangeError ? 'Excelの形式を読み取れませんでした。' : error.message;
+  } finally {
+    button.disabled=false;
+  }
+});
+
+let unsubscribe;
+const main=document.querySelector('main');
+$('login-form').addEventListener('submit',async e=>{
+ e.preventDefault();const f=e.currentTarget;const button=f.querySelector('button');button.disabled=true;
+ try{await signInWithEmailAndPassword(auth,f.elements.email.value,f.elements.password.value);f.reset();}
+ catch(err){$('login-status').textContent='ログインできませんでした。入力情報を確認してください。';}
+ finally{button.disabled=false;}
+});
+$('logout').onclick=()=>signOut(auth);
+$('manual-refresh').onclick=async()=>{
+ const button=$('manual-refresh'), status=$('refresh-status'), user=auth.currentUser;
+ if(!user)return;
+ button.disabled=true;button.textContent='更新中…';status.textContent='';
+ try{
+  const snap=await getDocFromServer(shared);
+  if(auth.currentUser?.uid!==user.uid)return;
+  state=snap.exists()?snap.data():emptyState();ready=true;
+  $('cloud-status').textContent='共有接続済み';render();
+  status.textContent='サーバー確認完了 '+new Date().toLocaleTimeString('ja-JP',{timeZone:'Asia/Tokyo'});
+ }catch(err){status.textContent='更新できませんでした。通信状況を確認して再試行してください。';}
+ finally{button.disabled=false;button.textContent='↻ 手動更新';}
+};
+
+onAuthStateChanged(auth,user=>{
+ unsubscribe?.();ready=false;state=emptyState();main.hidden=true;render();
+ $('login-panel').hidden=!!user;$('logout').hidden=!user;
+ $('cloud-status').textContent=user?'接続中':'未接続';$('login-status').textContent='登録済みアカウントでログインしてください。';
+ if(!user)return;
+ unsubscribe=onSnapshot(shared,{includeMetadataChanges:true},snap=>{
+ if(!auth.currentUser)return;
+ state=snap.exists()?snap.data():emptyState();ready=!snap.metadata.fromCache;
+ main.hidden=false;$('cloud-status').textContent=ready?'共有接続済み':'オフライン';render();
+ },err=>{ready=false;$('cloud-status').textContent='接続エラー';alert('共有データに接続できません: '+err.message);});
+});
+let inboxStop;
+const inboxBusy = new Set();
+onAuthStateChanged(auth, user => {
+  inboxStop?.();
+  if (!user) return;
+  inboxStop = onSnapshot(collection(db,'attendanceInbox'), {includeMetadataChanges:true}, snapshot => {
+    if (snapshot.metadata.fromCache) return;
+    for (const item of snapshot.docs) {
+      if (inboxBusy.has(item.id)) continue;
+      inboxBusy.add(item.id);
+      runTransaction(db, async tx => {
+        const incoming = await tx.get(item.ref);
+        if (!incoming.exists()) return;
+        const record = incoming.data();
+        const phone = phoneKey(String(record.phone ?? ''));
+        const time = Number(record.time);
+        if (!validPhone(phone) || !Number.isSafeInteger(time) || time < 946684800000 || time > Date.now()+300000) return;
+        const current = await tx.get(shared);
+        const data = current.exists() ? current.data() : emptyState();
+        const id = 'inbox-' + item.id;
+        if (!data.calls.some(call=>call.id===id)) {
+          data.calls.push({id,phone,time});
+          tx.set(shared,data);
+        }
+        tx.delete(item.ref);
+      }).catch(err=>console.error('着信同期エラー',err.code)).finally(()=>inboxBusy.delete(item.id));
+    }
+  },err=>console.error('着信接続エラー',err.code));
+});
+function exportSites(){
+ const select=$('export-site'), old=select.value;
+ const sites=[...new Set(state.staff.map(p=>(p.site??'').trim()))].sort((a,b)=>a.localeCompare(b,'ja'));
+ select.replaceChildren(new Option('全拠点','all'),...sites.map(s=>new Option(s||'拠点未設定','site:'+s)));
+ if([...select.options].some(o=>o.value===old))select.value=old;
+}
+$('export-site').addEventListener('focus',exportSites);
+$('export-site').addEventListener('pointerdown',exportSites);
+$('export-xlsx').addEventListener('click',async()=>{
+ const button=$('export-xlsx');button.disabled=true;
+ try{
+  if(!window.ExcelJS)throw Error('Excel出力ライブラリを読み込めません。インターネット接続を確認してください。');
+  const month=$('month').value;if(!month)throw Error('対象月を選択してください。');
+  const [y,m]=month.split('-').map(Number), n=new Date(Date.UTC(y,m,0)).getUTCDate();
+  const days=Array.from({length:n},(_,i)=>month+'-'+String(i+1).padStart(2,'0'));
+  const records=attendanceRecords(), now=Date.now(), wb=new window.ExcelJS.Workbook();
+  const selected=$('export-site').value;
+  const sites=[...new Set(state.staff.map(p=>(p.site??'').trim()))].filter(s=>selected==='all'||selected==='site:'+s);
+  if(!sites.length)throw Error('出力対象の従業員がいません。');
+  const used=new Set();
+  for(const site of sites){
+   const base=(site||'拠点未設定').replace(/[\\/?*\[\]:]/g,'_').replace(/^'+|'+$/g,'').slice(0,26)||'拠点';let name=base,k=1;while(used.has(name.toLowerCase()))name=base+'_'+(++k);used.add(name.toLowerCase());
+   const ws=wb.addWorksheet(name,{pageSetup:{paperSize:9,orientation:'landscape',fitToPage:true,fitToWidth:1,fitToHeight:0},views:[{state:'frozen',xSplit:1,ySplit:3}]});
+   ws.columns=[{width:20},...days.map(()=>({width:15}))];
+   ws.mergeCells(1,1,1,n+1);ws.getCell('A1').value='出勤確認記録表　'+y+'年'+m+'月　'+(site||'拠点未設定');ws.getCell('A1').font={bold:true,size:16};ws.getRow(1).height=28;
+   ws.mergeCells(2,1,2,n+1);ws.getCell('A2').value='着信：期限内 ／ 超過・管理確認・至急確認：赤文字 ／ 受付：勤務5時間前〜開始 ／ 期限：1時間前';
+   const head=ws.addRow(['氏名',...days.map((d,i)=>(i+1)+'日('+ '日月火水木金土'[new Date(d+'T00:00:00Z').getUTCDay()]+')')]);head.height=24;head.eachCell(c=>{c.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF173B50'}};c.font={bold:true,color:{argb:'FFFFFFFF'}};c.alignment={horizontal:'center'};});
+   for(const p of state.staff.filter(p=>(p.site??'').trim()===site)){
+    const row=ws.addRow([p.name]);let max=1;
+    days.forEach((date,i)=>{
+     const shifts=state.shifts.filter(s=>s.person===p.id&&jst(s.start).slice(0,10)===date).sort((a,b)=>a.start-b.start);
+     const urgent=shifts.some(shift=>dashboardStatus(shift,records.confirmed,now)==='期限超過');
+     const rich=[];const add=(text,red=false)=>rich.push({text:(rich.length?'\n':'')+text,font:{name:'Arial',size:10,color:{argb:red?'FFCC0000':'FF222222'}}});
+     const stamp=ms=>{const s=jst(ms);return s.slice(0,10)===date?s.slice(11):s.slice(5).replace('T',' ');};
+     for(const shift of shifts){add(jst(shift.start).slice(11));const calls=records.byShift.get(shift.id)??[];for(const c of calls)add((c.onTime?'着信 ':'超過 ')+stamp(c.time),!c.onTime);if(Number.isFinite(shift.managerConfirmedAt))add('管理確認 '+stamp(shift.managerConfirmedAt),true);else if(!calls.length)add(now>shift.start-HOUR?'至急確認':'未確認',now>shift.start-HOUR);}
+     if(rich.length)row.getCell(i+2).value={richText:rich};if(urgent)row.getCell(i+2).fill={type:'pattern',pattern:'solid',fgColor:{argb:'FFFEE2E2'}};max=Math.max(max,rich.length);
+    });row.height=Math.min(409,Math.max(24,max*17));for(let i=1;i<=n+1;i++){const c=row.getCell(i);c.alignment={vertical:'middle',horizontal:i===1?'left':'center',wrapText:true};c.border={top:{style:'thin',color:{argb:'FFD5DDE4'}},bottom:{style:'thin',color:{argb:'FFD5DDE4'}},left:{style:'thin',color:{argb:'FFD5DDE4'}},right:{style:'thin',color:{argb:'FFD5DDE4'}}};}
+   }
+   ws.pageSetup.printTitlesRow='1:3';ws.pageSetup.printArea='A1:'+ws.getRow(ws.rowCount).getCell(n+1).address;
+  }
+  const bytes=await wb.xlsx.writeBuffer();const url=URL.createObjectURL(new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));const a=document.createElement('a');a.href=url;a.download='出勤確認記録_'+month+'.xlsx';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
+ }catch(e){alert(e.message);}finally{button.disabled=false;}
+});
+
+exportSites();
+})();
+</script></html>
