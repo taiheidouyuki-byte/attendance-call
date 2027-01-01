@@ -58,8 +58,9 @@ header #logout{color:#182736;background:#fff;font-size:12px;line-height:1.4;padd
 #bill-clock-dialog .bc-face button:disabled {opacity:.3;}
 #bill-clock-dialog .bc-face::after {content:'';position:absolute;left:50%;top:50%;width:6px;height:6px;background:#146550;border-radius:50%;transform:translate(-50%,-50%);pointer-events:none;}
 #bill-clock-dialog .bc-hand {position:absolute;left:50%;top:50%;width:2px;background:#146550;transform-origin:50% 0;pointer-events:none;}
+#alert-health{display:inline-flex;align-items:center;justify-content:center;flex:0 0 17px;color:#ff7777}#alert-health[data-ok="true"]{color:#6ee7a5}#alert-health[hidden]{display:none!important}#alert-health svg{width:17px;height:17px;display:block}
 </style>
-<header><div class="brand"><span class="mark" aria-hidden="true">✓</span><span>出勤コール管理</span></div><span class="mode" id="cloud-status">未接続</span><button id="logout" hidden>ログアウト</button></header>
+<header><div class="brand"><span class="mark" aria-hidden="true">✓</span><span>出勤コール管理</span></div><span class="mode" id="cloud-status">未接続</span><button id="logout" hidden>ログアウト</button><span id="alert-health" hidden role="img" aria-label="アラート取得未確認" title="アラート取得未確認"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg></span></header>
 <section id="sync-panel" hidden style="max-width:420px;margin:40px auto;padding:24px;text-align:center" role="status"><h2 id="sync-message">最新データを取得中…</h2><p>出勤状況を確認しています。</p><button id="sync-retry" hidden>再試行</button></section><main hidden>
 <nav aria-label="管理メニュー"><button data-tab="dashboard" aria-current="page">出勤状況</button><button data-tab="shifts">シフト表</button><button data-tab="calls">着信履歴</button><button data-tab="billing">追加請求</button><button data-tab="settings">設定</button></nav>
 <section id="dashboard"><div class="heading"><div><h1>出勤状況</h1><p>受付時間は出勤予定の5時間前から勤務開始まで。コール期限は1時間前です。</p></div><div style="display:flex;align-items:end;gap:10px;flex-wrap:wrap"><label>対象日<input id="date" type="date"></label><button type="button" id="manual-refresh" class="primary" style="min-height:44px">↻ 手動更新</button></div></div><p id="refresh-status" role="status" aria-live="polite"></p><div id="capacity-warning" class="overdue-alert" role="status" hidden></div><div id="overdue-alert" class="overdue-alert" role="status" hidden></div><div id="stats"></div><div class="panel"><div class="panelhead"><h2>出勤者一覧</h2><select id="filter" aria-label="出勤状況で絞り込む"><option value="">すべての状態</option><option>未確認</option><option>確認済み</option><option>期限超過</option></select></div><div id="rows"></div></div></section>
@@ -81,6 +82,18 @@ import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,signOut} from 'htt
 import {getFirestore,doc,onSnapshot,runTransaction,getDocFromServer,getDocsFromServer,collection,setDoc,deleteDoc,query,where} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 const app=initializeApp({apiKey:'AIzaSyA1_DENFiDa6gYmAAb3lAHxu4ma-4bALQ8',authDomain:'skstandup-2cae5.firebaseapp.com',projectId:'skstandup-2cae5',appId:'1:296148477142:web:e8f348c77f865eb957d577'});
 const auth=getAuth(app), db=getFirestore(app), shared=doc(db,'attendanceV2','shared');
+// Independent alert heartbeat; never modifies attendance data.
+{
+ const bell=document.getElementById('alert-health');
+ let stop=null,last=0,serverConfirmed=false,epoch=0;
+ function paint(){const age=Date.now()-last;const ok=serverConfirmed&&last>0&&age>=-60000&&age<600000;bell.dataset.ok=String(ok);const label=ok?'アラート正常':'アラート取得未確認・停止';bell.title=label;bell.setAttribute('aria-label',label);}
+ onAuthStateChanged(auth,user=>{
+  const token=++epoch;stop?.();stop=null;last=0;serverConfirmed=false;bell.hidden=!user;paint();if(!user)return;
+  stop=onSnapshot(doc(db,'attendanceV2','alertHeartbeat'),{includeMetadataChanges:true},snap=>{if(token!==epoch)return;serverConfirmed=!snap.metadata.fromCache&&!snap.metadata.hasPendingWrites;last=snap.data()?.lastSuccessAt?.toMillis?.()||0;paint();},()=>{if(token!==epoch)return;serverConfirmed=false;last=0;paint();});
+ });
+ setInterval(paint,1000);document.addEventListener('visibilitychange',paint);window.addEventListener('pageshow',paint);
+}
+
 
 (() => {
 'use strict';
